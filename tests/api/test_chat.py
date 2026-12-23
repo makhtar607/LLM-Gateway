@@ -2,9 +2,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings, get_settings
+from app.api.deps import get_providers
 from app.main import app
-from app.providers import gemini
+from app.providers.base import Provider
 
 client = TestClient(app)
 
@@ -12,33 +12,58 @@ BODY = {"messages": [{"role": "user", "content": "Hi"}]}
 
 
 @pytest.fixture(autouse=True)
-def fake_settings():
-    app.dependency_overrides[get_settings] = lambda: Settings(gemini_api_key="test-key")
+def clear_overrides():
     yield
     app.dependency_overrides.clear()
 
 
-def test_chat_returns_provider_answer(monkeypatch):
-    async def fake_chat_completion(request, settings):
-        return {"choices": [{"message": {"role": "assistant", "content": "Hello!"}}]}
+class FakeProvider(Provider):
+    def __init__(self, name="fake", answer=None, error=None):
+        self.name = name
+        self.answer = answer
+        self.error = error
 
-    monkeypatch.setattr(gemini, "chat_completion", fake_chat_completion)
+    async def chat_completion(self, request):
+        if self.error:
+            raise self.error
+        return self.answer
+
+
+def use_providers(*providers):
+    app.dependency_overrides[get_providers] = lambda: list(providers)
+
+
+def test_chat_returns_provider_answer():
+    answer = {"choices": [{"message": {"role": "assistant", "content": "Hello!"}}]}
+    use_providers(FakeProvider(answer=answer))
 
     response = client.post("/v1/chat/completions", json=BODY)
 
     assert response.status_code == 200
     assert response.json()["choices"][0]["message"]["content"] == "Hello!"
+    app.dependency_overrides.clear()
 
 
-def test_chat_returns_502_when_provider_errors(monkeypatch):
-    async def fake_chat_completion(request, settings):
-        req = httpx.Request("POST", "https://example.com")
-        resp = httpx.Response(503, request=req)
-        raise httpx.HTTPStatusError("Service unavailable", request=req, response=resp)
-
-    monkeypatch.setattr(gemini, "chat_completion", fake_chat_completion)
+def test_chat_returns_502_when_provider_errors():
+    req = httpx.Request("POST", "https://example.com")
+    resp = httpx.Response(503, request=req)
+    error = httpx.HTTPStatusError("Service unavailable", request=req, response=resp)
+    use_providers(FakeProvider(error=error))
 
     response = client.post("/v1/chat/completions", json=BODY)
 
     assert response.status_code == 502
     assert response.json()["detail"] == "Provider error: 503"
+    app.dependency_overrides.clear()
+
+
+def test_chat_returns_504_when_provider_unreachable():
+    req = httpx.Request("POST", "https://example.com")
+    error = httpx.RequestError("Connection refused", request=req)
+    use_providers(FakeProvider(error=error))
+
+    response = client.post("/v1/chat/completions", json=BODY)
+
+    assert response.status_code == 504
+    assert response.json()["detail"] == "Provider unreachable or timed out"
+    app.dependency_overrides.clear()
