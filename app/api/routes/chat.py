@@ -5,6 +5,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_providers
+from app.core.failover import complete_with_failover
 from app.providers.base import Provider
 from app.schemas.chat import ChatRequest
 
@@ -17,13 +18,11 @@ logger = logging.getLogger(__name__)
 async def chat_completions(
     request: ChatRequest, providers: Annotated[list[Provider], Depends(get_providers)]
 ):
-    provider = providers[0]  # For now, just use the first provider
     try:
-        return await provider.chat_completion(request)
+        return await complete_with_failover(providers, request)
     except httpx.HTTPStatusError as exc:
         logger.error(
-            "Provider %s failed (%s %s): %s",
-            provider.name,
+            "Provider failed (%s, %s): %s",
             exc.response.status_code,
             exc.response.url,
             exc.response.text,
@@ -33,8 +32,7 @@ async def chat_completions(
         )
     except httpx.RequestError as exc:
         logger.error(
-            "Provider %s unreachable or timed out: %s",
-            provider.name,
+            "Provider unreachable or timed out: %s",
             exc,
         )
         raise HTTPException(status_code=504, detail="Provider unreachable or timed out")
