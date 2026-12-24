@@ -1,11 +1,13 @@
 import logging
+import math
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.api.deps import get_providers
+from app.api.deps import get_providers, get_rate_limiter
 from app.core.failover import NoProvidersAvailableError, complete_with_failover
+from app.core.rate_limiter import RateLimiter
 from app.providers.base import Provider
 from app.schemas.chat import ChatRequest
 
@@ -16,8 +18,18 @@ logger = logging.getLogger(__name__)
 
 @router.post("/chat/completions")
 async def chat_completions(
-    request: ChatRequest, providers: Annotated[list[Provider], Depends(get_providers)]
+    request: ChatRequest,
+    http_request: Request,
+    providers: Annotated[list[Provider], Depends(get_providers)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
 ):
+    client_id = http_request.client.host if http_request.client else "unknown"
+    if not await limiter.allow(client_id):
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded",
+            headers={"Retry-After": str(math.ceil(1 / limiter.refill_per_second))},
+        )
     try:
         return await complete_with_failover(providers, request)
     except httpx.HTTPStatusError as exc:
