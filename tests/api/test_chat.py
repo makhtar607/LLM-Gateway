@@ -3,6 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_providers
+from app.core.circuit_breaker import reset_breakers
 from app.main import app
 from app.providers.base import Provider
 
@@ -13,8 +14,10 @@ BODY = {"messages": [{"role": "user", "content": "Hi"}]}
 
 @pytest.fixture(autouse=True)
 def clear_overrides():
+    reset_breakers()
     yield
     app.dependency_overrides.clear()
+    reset_breakers()
 
 
 class FakeProvider(Provider):

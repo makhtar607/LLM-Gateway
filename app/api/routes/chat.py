@@ -5,7 +5,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_providers
-from app.core.failover import complete_with_failover
+from app.core.failover import NoProvidersAvailableError, complete_with_failover
 from app.providers.base import Provider
 from app.schemas.chat import ChatRequest
 
@@ -36,3 +36,6 @@ async def chat_completions(
             exc,
         )
         raise HTTPException(status_code=504, detail="Provider unreachable or timed out")
+    except NoProvidersAvailableError:
+        logger.warning("All providers skipped: circuit breakers open")
+        raise HTTPException(status_code=503, detail="All providers temporarily down")
