@@ -21,6 +21,10 @@ jobs:
 
       - name: Lint
         run: ruff check .
+        
+      - name: Type Check
+        run: pyright
 
       - name: Run tests
         run: python -m pytest --cov=app --cov-report=term-missing
+

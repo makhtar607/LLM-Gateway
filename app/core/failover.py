@@ -48,4 +48,6 @@ async def complete_with_failover(providers, request, sleep=asyncio.sleep):
             logger.error("Provider %s failed, trying next provider", provider.name)
             last_error = error
 
+    if last_error is None:
+        raise ValueError("No providers available")
     raise last_error

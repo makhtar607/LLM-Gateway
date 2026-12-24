@@ -18,12 +18,17 @@ def clear_overrides():
 
 
 class FakeProvider(Provider):
-    def __init__(self, name="fake", answer=None, error=None):
+    def __init__(
+        self,
+        name: str = "fake",
+        answer: dict | None = None,
+        error: Exception | None = None,
+    ):
         self.name = name
-        self.answer = answer
+        self.answer = answer or {}
         self.error = error
 
-    async def chat_completion(self, request):
+    async def chat_completion(self, request) -> dict:
         if self.error:
             raise self.error
         return self.answer
