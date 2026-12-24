@@ -2,7 +2,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_providers
+from app.api.deps import get_providers, get_rate_limiter
 from app.core.circuit_breaker import reset_breakers
 from app.main import app
 from app.providers.base import Provider
@@ -15,6 +15,7 @@ BODY = {"messages": [{"role": "user", "content": "Hi"}]}
 @pytest.fixture(autouse=True)
 def clear_overrides():
     reset_breakers()
+    app.dependency_overrides[get_rate_limiter] = lambda: FakeLimiter()
     yield
     app.dependency_overrides.clear()
     reset_breakers()
@@ -35,6 +36,15 @@ class FakeProvider(Provider):
         if self.error:
             raise self.error
         return self.answer
+
+
+class FakeLimiter:
+    def __init__(self, allowed: bool = True):
+        self.allowed = allowed
+        self.refill_per_second = 0.5
+
+    async def allow(self, client_id: str) -> bool:
+        return self.allowed
 
 
 def use_providers(*providers):
@@ -85,3 +95,15 @@ def test_user_model_is_ignored():
     response = client.post("/v1/chat/completions", json=body)
 
     assert response.status_code == 200
+
+
+def test_chat_returns_429_when_rate_limited():
+    answer = {"choices": [{"message": {"role": "assistant", "content": "Hello!"}}]}
+    provider = FakeProvider(answer=answer)
+    use_providers(provider)
+    app.dependency_overrides[get_rate_limiter] = lambda: FakeLimiter(allowed=False)
+
+    response = client.post("/v1/chat/completions", json=BODY)
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "2"

@@ -6,3 +6,4 @@ pytest-cov
 ruff
 pydantic-settings
 pyright
+redis
