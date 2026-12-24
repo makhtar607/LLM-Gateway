@@ -18,7 +18,7 @@ class OpenAICompatibleProvider(Provider):
         url = f"{self.base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self.api_key}"}
         payload = {
-            "model": request.model or self.model,
+            "model": self.model,
             "messages": [m.model_dump() for m in request.messages],
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:

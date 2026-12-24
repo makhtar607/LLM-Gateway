@@ -67,3 +67,13 @@ def test_chat_returns_504_when_provider_unreachable():
     assert response.status_code == 504
     assert response.json()["detail"] == "Provider unreachable or timed out"
     app.dependency_overrides.clear()
+
+
+def test_user_model_is_ignored():
+    answer = {"choices": [{"message": {"role": "assistant", "content": "Hello!"}}]}
+    use_providers(FakeProvider(answer=answer))
+
+    body = {"messages": [{"role": "user", "content": "Hi"}], "model": "string"}
+    response = client.post("/v1/chat/completions", json=body)
+
+    assert response.status_code == 200
