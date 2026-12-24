@@ -53,7 +53,7 @@ CI runs all three on every pull request.
 - [x] Retries, backoff and failover
 - [x] Circuit breaker
 - [x] Type checking in CI
-- [ ] Rate limiting (Redis)
+- [x] Rate limiting (Redis)
 - [ ] Team budgets and cost tracking
 - [ ] Caching and metrics
 - [ ] Smart routing to cheaper models
