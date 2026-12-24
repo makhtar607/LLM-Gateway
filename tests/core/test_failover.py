@@ -3,9 +3,18 @@ import asyncio
 import httpx
 import pytest
 
-from app.core.failover import complete_with_failover
+from app.core.circuit_breaker import get_breaker, reset_breakers
+from app.core.failover import NoProvidersAvailableError, complete_with_failover
 from app.providers.base import Provider
 from app.schemas.chat import ChatRequest, Message
+
+
+@pytest.fixture(autouse=True)
+def Clear_breakers():
+    reset_breakers()
+    yield
+    reset_breakers()
+
 
 REQUEST = ChatRequest(messages=[Message(role="user", content="hi")])
 ANSWER = {"choices": [{"message": {"role": "assistant", "content": "hello"}}]}
@@ -95,3 +104,16 @@ def test_raises_when_all_providers_fail():
         run([gemini, openai])
 
     assert excinfo.value.response.status_code == 404
+
+
+def test_raises_when_all_breakers_open():
+    breaker = get_breaker("gemini")
+    for _ in range(breaker.failure_threshold):
+        breaker.record_failure()
+
+    gemini = MockProvider("gemini", [ANSWER])
+
+    with pytest.raises(NoProvidersAvailableError):
+        run([gemini])
+
+    assert gemini.calls == 0
